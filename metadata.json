@@ -1,0 +1,6 @@
+{
+  "name": "Vetri Padigal ’26 — Student Score Predictor",
+  "description": "Interactive academic mark predictor, step-climbing simulator, and AI study coach for Vetri Padigal ’26 school students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
