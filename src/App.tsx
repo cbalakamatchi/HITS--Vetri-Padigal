@@ -56,8 +56,9 @@ export default function App() {
   const activeAvatarId: AvatarId = student ? student.avatarId : selectedGuestAvatar;
   const activeAvatar = getAvatarById(activeAvatarId);
 
-  // Load persisted college logo on startup
+  // Load persisted college logo on startup (skipped in static GitHub Pages build)
   useEffect(() => {
+    if (import.meta.env.VITE_GITHUB_PAGES === 'true') return;
     fetch('/api/college-logo')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {

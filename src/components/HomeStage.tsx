@@ -240,7 +240,7 @@ export const HomeStage: React.FC<HomeStageProps> = ({
           <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[16/9]">
             {!heroImgFailed ? (
               <img
-                src="/src/assets/images/vetri_hero_aspiration_1796129803463.jpg"
+                src="./src/assets/images/vetri_hero_aspiration_1796129803463.jpg"
                 alt="Students climbing sunlit stone steps toward the Vetri Padigal ’26 Academic Pavilion"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgFailed(true)}

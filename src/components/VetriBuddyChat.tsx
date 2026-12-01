@@ -139,7 +139,7 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
           <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-200 bg-white shrink-0 flex items-center justify-center">
             {!avatarFailed ? (
               <img
-                src="/src/assets/images/vetri_mentor_avatar_1796129803619.jpg"
+                src="./src/assets/images/vetri_mentor_avatar_1796129803619.jpg"
                 alt="Vetri Buddy Academic Mentor Avatar"
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarFailed(true)}
