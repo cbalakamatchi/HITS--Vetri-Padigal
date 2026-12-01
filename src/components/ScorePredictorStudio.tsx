@@ -26,8 +26,10 @@ import { VictoryStaircaseSvg } from './VictoryStaircaseSvg';
 import {
   apiUrl,
   isStaticPagesWithoutBackend,
+  LIVE_AI_APP_URL,
   readApiResponse,
 } from '../utils/apiResponse';
+import { localBuildAndSavePrediction } from '../utils/localExcelStore';
 
 interface ScorePredictorStudioProps {
   student: StudentProfile | null;
@@ -43,7 +45,7 @@ interface ScorePredictorStudioProps {
   wholeMax: number;
   onWholeChange: (obtained: number, max: number) => void;
   prediction: PredictionReport | null;
-  onPredictionCreated: (report: PredictionReport) => void;
+  onPredictionCreated: (report: PredictionReport, localHistory?: SavedMarkRecord[]) => void;
   history: SavedMarkRecord[];
   onDownloadExcel: () => void;
   onPromptLogin: () => void;
@@ -219,9 +221,17 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
     setErrorMsg(null);
 
     if (isStaticPagesWithoutBackend()) {
-      setErrorMsg(
-        'AI coaching blueprints & Excel saving require the Node server on your AI Studio App URL. Meanwhile, the live score dials, Victory Staircase, and HITS Course Recommendations update automatically right here.'
-      );
+      const { report, history: updatedHistory } = localBuildAndSavePrediction({
+        student,
+        entryMode,
+        stream,
+        subjects,
+        wholeObtained,
+        wholeMax,
+        studyHoursBoost,
+        practiceFrequency,
+      });
+      onPredictionCreated(report, student ? updatedHistory : undefined);
       return;
     }
 
@@ -685,8 +695,26 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
             <Sparkles className="w-4 h-4" />
             {loading
               ? 'Generating AI Prediction & Blueprint...'
+              : isStaticPagesWithoutBackend()
+              ? 'Calculate Prediction & Save to Excel'
               : 'Generate Official AI Prediction & Save'}
           </button>
+
+          {isStaticPagesWithoutBackend() && (
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+              Running in GitHub Pages quantitative mode (saves to your browser &amp;{' '}
+              <code>.xlsx</code> export). For Gemini AI personalized tips,{' '}
+              <a
+                href={LIVE_AI_APP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-700 font-semibold underline hover:text-blue-900"
+              >
+                open the Live AI Studio App
+              </a>
+              .
+            </div>
+          )}
         </div>
 
         {/* Right Interactive Stage (7 cols) */}

@@ -19,9 +19,10 @@ import { CollegeCrestLogo } from './CollegeCrestLogo';
 import {
   apiUrl,
   isStaticPagesWithoutBackend,
+  LIVE_AI_APP_URL,
   readApiResponse,
-  STATIC_PAGES_BACKEND_NOTICE,
 } from '../utils/apiResponse';
+import { localLoginStudent, localRegisterStudent } from '../utils/localExcelStore';
 
 interface HomeStageProps {
   student: StudentProfile | null;
@@ -97,13 +98,39 @@ export const HomeStage: React.FC<HomeStageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSubmitting(true);
 
     if (isStaticPagesWithoutBackend()) {
-      setErrorMsg(STATIC_PAGES_BACKEND_NOTICE);
+      try {
+        const localResult =
+          authTab === 'register'
+            ? await localRegisterStudent({
+                studentName: studentName.trim(),
+                password,
+                stream,
+                avatarId: selectedGuestAvatar,
+              })
+            : await localLoginStudent({
+                studentName: studentName.trim(),
+                password,
+                avatarId: selectedGuestAvatar,
+              });
+
+        if (!localResult.ok || !localResult.token || !localResult.student) {
+          setErrorMsg(localResult.error || 'Authentication failed. Please check your details.');
+          return;
+        }
+
+        onAuthSuccess(localResult.token, localResult.student, localResult.history || []);
+        setPassword('');
+        onNavigate('predictor');
+      } catch {
+        setErrorMsg('Unable to save student login locally in this browser.');
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
-
-    setSubmitting(true);
 
     try {
       const endpoint = authTab === 'register' ? '/api/auth/register' : '/api/auth/login';
@@ -477,6 +504,22 @@ export const HomeStage: React.FC<HomeStageProps> = ({
                     ? `Join as ${activeAvatar.name} & Launch Studio`
                     : 'Sign In & Launch Studio'}
                 </button>
+
+                {isStaticPagesWithoutBackend() && (
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                    GitHub Pages saves your login date &amp; downloadable <code>.xlsx</code> sheet
+                    in this browser.{' '}
+                    <a
+                      href={LIVE_AI_APP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-700 font-semibold underline hover:text-blue-900"
+                    >
+                      Open Live AI Studio App
+                    </a>{' '}
+                    for Gemini AI coaching &amp; shared server Excel.
+                  </div>
+                )}
               </form>
             </div>
           ) : (

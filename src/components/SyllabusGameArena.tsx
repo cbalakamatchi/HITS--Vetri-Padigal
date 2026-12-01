@@ -21,6 +21,7 @@ import { BoardType, StudyPack, SyllabusSubject } from '../types';
 import {
   apiUrl,
   isStaticPagesWithoutBackend,
+  LIVE_AI_APP_URL,
   readApiResponse,
 } from '../utils/apiResponse';
 
@@ -326,9 +327,19 @@ export const SyllabusGameArena: React.FC<SyllabusGameArenaProps> = ({
         {aiError && (
           <div
             role="alert"
-            className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700"
+            className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-1.5"
           >
-            {aiError}
+            <div>{aiError}</div>
+            {isStaticPagesWithoutBackend() && (
+              <a
+                href={LIVE_AI_APP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block font-semibold text-blue-800 underline hover:text-blue-950"
+              >
+                Open Live AI Studio App &rarr;
+              </a>
+            )}
           </div>
         )}
       </div>

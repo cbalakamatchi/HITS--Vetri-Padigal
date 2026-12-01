@@ -8,6 +8,7 @@ import { VetriClimbLab } from './components/VetriClimbLab';
 import { CHARACTER_AVATARS, getAvatarById } from './data/avatars';
 import { STREAM_PRESETS } from './data/streams';
 import { apiUrl, isStaticPagesWithoutBackend, readApiResponse } from './utils/apiResponse';
+import { generateClientXlsxBlob, localUpdateAvatar } from './utils/localExcelStore';
 import {
   AvatarId,
   ChatMessage,
@@ -141,7 +142,12 @@ export default function App() {
 
   const handleUpdateAvatar = async (avatarId: AvatarId) => {
     setSelectedGuestAvatar(avatarId);
-    if (!token || !student || isStaticPagesWithoutBackend()) return;
+    if (!token || !student) return;
+    if (isStaticPagesWithoutBackend()) {
+      localUpdateAvatar(student.studentId, avatarId);
+      setStudent((prev) => (prev ? { ...prev, avatarId } : prev));
+      return;
+    }
     try {
       const res = await fetch(apiUrl('/api/auth/avatar'), {
         method: 'PATCH',
@@ -166,9 +172,18 @@ export default function App() {
     setActiveTab('home');
   };
 
-  const handlePredictionCreated = async (report: PredictionReport) => {
+  const handlePredictionCreated = async (
+    report: PredictionReport,
+    localHistory?: SavedMarkRecord[]
+  ) => {
     setPrediction(report);
-    if (token && !isStaticPagesWithoutBackend()) {
+    if (isStaticPagesWithoutBackend()) {
+      if (localHistory) {
+        setHistory(localHistory);
+      }
+      return;
+    }
+    if (token) {
       try {
         const res = await fetch(apiUrl('/api/auth/me'), {
           headers: { Authorization: `Bearer ${token}` },
@@ -184,23 +199,35 @@ export default function App() {
   };
 
   const handleDownloadExcel = async () => {
-    if (!token || isStaticPagesWithoutBackend()) return;
+    if (!student) return;
+    const safeSlug =
+      (student.studentName || 'student').replace(/[^a-z0-9_-]/gi, '_').toLowerCase() ||
+      'student';
+    const triggerDownload = (blob: Blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vetri_padigal_26_${safeSlug}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    };
+
+    if (isStaticPagesWithoutBackend()) {
+      const blob = generateClientXlsxBlob(student, history);
+      triggerDownload(blob);
+      return;
+    }
+
+    if (!token) return;
     try {
       const res = await fetch(apiUrl('/api/export-excel'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `vetri_padigal_26_${(student?.studentName || 'student')
-        .replace(/[^a-z0-9_-]/gi, '_')
-        .toLowerCase()}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerDownload(blob);
     } catch {
       // Ignore network cancellation
     }

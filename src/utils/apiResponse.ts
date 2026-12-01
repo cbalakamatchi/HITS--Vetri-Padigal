@@ -14,8 +14,11 @@ export function isStaticPagesWithoutBackend(): boolean {
   return false;
 }
 
+export const LIVE_AI_APP_URL =
+  'https://ais-pre-lk7a5vvgk7pkqeihbxontg-563632056957.asia-northeast1.run.app';
+
 export const STATIC_PAGES_BACKEND_NOTICE =
-  'This action requires the Node/Express backend (GitHub Pages only hosts static files). Open your live AI Studio App URL for Excel login, AI predictions, and Vetri Buddy chat.';
+  'Gemini AI features require the live Node server (GitHub Pages only hosts static files). Open the live AI Studio App for Gemini AI coaching & Vetri Buddy chat.';
 
 export async function readApiResponse<T = Record<string, unknown>>(
   res: Response
