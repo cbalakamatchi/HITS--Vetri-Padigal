@@ -341,13 +341,22 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '3mb' }));
 
+  app.use((req, res, next) => {
+    res.on('finish', () => {
+      if (res.statusCode === 404) {
+        console.warn(`[404] ${req.method} ${req.originalUrl}`);
+      }
+    });
+    next();
+  });
+
   // Health check
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'Vetri Padigal 26' });
   });
 
-  // Prevent browser /favicon.ico 404 probes
-  app.get('/favicon.ico', (_req, res) => {
+  // Prevent browser /favicon.ico and /apple-touch-icon*.png 404 probes
+  app.get(['/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'], (_req, res) => {
     const svgPath = path.resolve(process.cwd(), 'public', 'favicon.svg');
     if (fs.existsSync(svgPath)) {
       res.type('image/svg+xml').sendFile(svgPath);
