@@ -15,6 +15,12 @@ const EXCEL_PATH = path.resolve(DATA_DIR, 'vetri_padigal_students.xlsx');
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 type StreamId = 'class10' | 'class12_biomaths' | 'class12_cs' | 'class12_commerce';
+type AvatarId =
+  | 'tech_coder'
+  | 'science_explorer'
+  | 'math_strategist'
+  | 'arts_scholar'
+  | 'captain_achiever';
 type EntryMode = 'subject' | 'whole';
 
 interface StudentRow {
@@ -25,6 +31,7 @@ interface StudentRow {
   stream: StreamId;
   createdAt: string;
   lastLoginAt: string;
+  avatarId: AvatarId;
 }
 
 interface PredictionRow {
@@ -56,6 +63,14 @@ const VALID_STREAMS = new Set<StreamId>([
   'class12_biomaths',
   'class12_cs',
   'class12_commerce',
+]);
+
+const VALID_AVATARS = new Set<AvatarId>([
+  'tech_coder',
+  'science_explorer',
+  'math_strategist',
+  'arts_scholar',
+  'captain_achiever',
 ]);
 
 function getStepName(percent: number): string {
@@ -106,6 +121,7 @@ async function ensureWorkbookExists(): Promise<ExcelJS.Workbook> {
       { header: 'stream', key: 'stream', width: 20 },
       { header: 'createdAt', key: 'createdAt', width: 26 },
       { header: 'lastLoginAt', key: 'lastLoginAt', width: 26 },
+      { header: 'avatarId', key: 'avatarId', width: 22 },
     ];
     studentsSheet.getRow(1).font = { bold: true };
   }
@@ -159,6 +175,7 @@ function readStudentsFromWorkbook(workbook: ExcelJS.Workbook): StudentRow[] {
     const streamRaw = cellText(row.getCell(5).value).trim() as StreamId;
     const createdAt = cellText(row.getCell(6).value).trim();
     const lastLoginAt = cellText(row.getCell(7).value).trim();
+    const avatarRaw = cellText(row.getCell(8).value).trim() as AvatarId;
 
     if (studentId && studentName && passwordHash) {
       rows.push({
@@ -169,6 +186,7 @@ function readStudentsFromWorkbook(workbook: ExcelJS.Workbook): StudentRow[] {
         stream: VALID_STREAMS.has(streamRaw) ? streamRaw : 'class12_cs',
         createdAt,
         lastLoginAt,
+        avatarId: VALID_AVATARS.has(avatarRaw) ? avatarRaw : 'captain_achiever',
       });
     }
   });
@@ -321,11 +339,82 @@ async function startServer() {
   await withWorkbookLock(() => ensureWorkbookExists());
 
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '3mb' }));
 
   // Health check
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'Vetri Padigal 26' });
+  });
+
+  // Prevent browser /favicon.ico 404 probes
+  app.get('/favicon.ico', (_req, res) => {
+    const svgPath = path.resolve(process.cwd(), 'public', 'favicon.svg');
+    if (fs.existsSync(svgPath)) {
+      res.type('image/svg+xml').sendFile(svgPath);
+      return;
+    }
+    res.status(204).end();
+  });
+
+  const LOGO_PATH = path.resolve(DATA_DIR, 'college_logo.json');
+
+  // Retrieve custom college logo if uploaded
+  app.get('/api/college-logo', (_req, res) => {
+    try {
+      if (!fs.existsSync(LOGO_PATH)) {
+        res.json({ logoDataUrl: null });
+        return;
+      }
+      const raw = fs.readFileSync(LOGO_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as { logoDataUrl?: string };
+      res.json({ logoDataUrl: parsed.logoDataUrl || null });
+    } catch {
+      res.json({ logoDataUrl: null });
+    }
+  });
+
+  // Upload custom college logo (PNG/JPEG/WebP only)
+  app.post('/api/college-logo', (req, res) => {
+    try {
+      const logoDataUrl =
+        typeof req.body?.logoDataUrl === 'string' ? req.body.logoDataUrl.trim() : '';
+      const validPrefix =
+        logoDataUrl.startsWith('data:image/png;base64,') ||
+        logoDataUrl.startsWith('data:image/jpeg;base64,') ||
+        logoDataUrl.startsWith('data:image/webp;base64,');
+
+      if (!validPrefix || logoDataUrl.length > 2_800_000) {
+        res.status(400).json({
+          error: 'Please upload a valid PNG, JPG, or WebP logo image under 2 MB.',
+        });
+        return;
+      }
+
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      fs.writeFileSync(
+        LOGO_PATH,
+        JSON.stringify({ logoDataUrl, updatedAt: new Date().toISOString() }),
+        'utf8'
+      );
+      res.json({ logoDataUrl });
+    } catch (err) {
+      console.error('Logo save error:', err);
+      res.status(500).json({ error: 'Unable to save college logo.' });
+    }
+  });
+
+  // Reset custom college logo
+  app.delete('/api/college-logo', (_req, res) => {
+    try {
+      if (fs.existsSync(LOGO_PATH)) {
+        fs.unlinkSync(LOGO_PATH);
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Unable to reset college logo.' });
+    }
   });
 
   // Register a new student in Excel
@@ -334,6 +423,7 @@ async function startServer() {
       const rawName = typeof req.body?.studentName === 'string' ? req.body.studentName.trim() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       const streamRaw = typeof req.body?.stream === 'string' ? req.body.stream.trim() : 'class12_cs';
+      const avatarRaw = typeof req.body?.avatarId === 'string' ? req.body.avatarId.trim() : 'captain_achiever';
 
       if (rawName.length < 2 || rawName.length > 60) {
         res.status(400).json({ error: 'Student name must be between 2 and 60 characters.' });
@@ -347,6 +437,9 @@ async function startServer() {
       const stream: StreamId = VALID_STREAMS.has(streamRaw as StreamId)
         ? (streamRaw as StreamId)
         : 'class12_cs';
+      const avatarId: AvatarId = VALID_AVATARS.has(avatarRaw as AvatarId)
+        ? (avatarRaw as AvatarId)
+        : 'captain_achiever';
       const normalizedName = rawName.toLowerCase();
 
       const result = await withWorkbookLock(async () => {
@@ -370,6 +463,7 @@ async function startServer() {
           stream,
           now,
           now,
+          avatarId,
         ]);
         await workbook.xlsx.writeFile(EXCEL_PATH);
 
@@ -379,6 +473,7 @@ async function startServer() {
             studentId,
             studentName: rawName,
             stream,
+            avatarId,
             createdAt: now,
             lastLoginAt: now,
           },
@@ -414,6 +509,7 @@ async function startServer() {
     try {
       const rawName = typeof req.body?.studentName === 'string' ? req.body.studentName.trim() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const chosenAvatarRaw = typeof req.body?.avatarId === 'string' ? req.body.avatarId.trim() : '';
 
       if (!rawName || !password) {
         res.status(400).json({ error: 'Enter both student name and password.' });
@@ -433,12 +529,17 @@ async function startServer() {
           return { status: 'invalid_password' as const };
         }
 
+        const nextAvatar: AvatarId = VALID_AVATARS.has(chosenAvatarRaw as AvatarId)
+          ? (chosenAvatarRaw as AvatarId)
+          : found.avatarId;
+
         const now = new Date().toISOString();
         const sheet = workbook.getWorksheet('Students')!;
         sheet.eachRow((row, rowNumber) => {
           if (rowNumber === 1) return;
           if (cellText(row.getCell(1).value).trim() === found.studentId) {
             row.getCell(7).value = now;
+            row.getCell(8).value = nextAvatar;
           }
         });
         await workbook.xlsx.writeFile(EXCEL_PATH);
@@ -450,6 +551,7 @@ async function startServer() {
             studentId: found.studentId,
             studentName: found.studentName,
             stream: found.stream,
+            avatarId: nextAvatar,
             createdAt: found.createdAt,
             lastLoginAt: now,
           },
@@ -500,6 +602,7 @@ async function startServer() {
             studentId: found.studentId,
             studentName: found.studentName,
             stream: found.stream,
+            avatarId: found.avatarId,
             createdAt: found.createdAt,
             lastLoginAt: found.lastLoginAt,
           },
@@ -515,6 +618,36 @@ async function startServer() {
     } catch (err) {
       console.error('Auth me error:', err);
       res.status(500).json({ error: 'Failed to load student Excel profile.' });
+    }
+  });
+
+  // Update character avatar for authenticated student in Excel
+  app.patch('/api/auth/avatar', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const avatarRaw = typeof req.body?.avatarId === 'string' ? req.body.avatarId.trim() : '';
+      if (!VALID_AVATARS.has(avatarRaw as AvatarId)) {
+        res.status(400).json({ error: 'Please select a valid student character.' });
+        return;
+      }
+      const nextAvatar = avatarRaw as AvatarId;
+      const studentId = req.student!.studentId;
+
+      await withWorkbookLock(async () => {
+        const workbook = await ensureWorkbookExists();
+        const sheet = workbook.getWorksheet('Students')!;
+        sheet.eachRow((row, rowNumber) => {
+          if (rowNumber === 1) return;
+          if (cellText(row.getCell(1).value).trim() === studentId) {
+            row.getCell(8).value = nextAvatar;
+          }
+        });
+        await workbook.xlsx.writeFile(EXCEL_PATH);
+      });
+
+      res.json({ avatarId: nextAvatar });
+    } catch (err) {
+      console.error('Avatar update error:', err);
+      res.status(500).json({ error: 'Failed to update character profile in Excel.' });
     }
   });
 
@@ -893,8 +1026,8 @@ Provide:
             .join(', ')
         : '';
 
-      const systemInstruction = `You are "Vetri Buddy", the friendly, motivating academic mentor chatbot for the "Vetri Padigal ’26" school student program.
-Vetri Padigal means "Steps of Victory". Your job is to help school students understand their exam marks, improve weak subjects, build realistic study timetables, and explore exciting college & career options.
+      const systemInstruction = `You are "Vetri Buddy", the friendly, motivating academic mentor chatbot for the "Vetri Padigal ’26" school student program hosted with Hindustan Institute of Technology and Science (HITS), Padur, Chennai.
+Vetri Padigal means "Steps of Victory". Your job is to help school students understand their exam marks, improve weak subjects, build realistic study timetables, and explore eligible undergraduate programmes at Hindustan Institute of Technology and Science (HITS), such as B.Tech (Aeronautical, Aerospace, CSE with Google/IBM AI & Cyber tracks, ECE, Mechanical, Biotechnology), B.Arch (NATA), B.Sc. (AI & Data Analytics, Aviation, Biotechnology), BCA, B.Com (Accounting & FinTech), and BBA (Management / Aviation & Logistics) via HITSEEE / HITSCAT / Merit Counselling (50%+ eligibility).
 
 Current Student Context:
 - Name: ${studentName}
@@ -905,9 +1038,9 @@ ${subjectsSummary ? `- Subject Breakdown: ${subjectsSummary}` : ''}
 
 Style Guidelines:
 - Be warm, clear, concise, and encouraging for school students (Classes 10–12).
-- Use short bullet points or numbered steps when giving study tips.
+- Use short bullet points or numbered steps when giving study tips or recommending HITS courses.
 - Never overwhelm them with long essays; keep responses crisp (under 180 words unless they ask for a detailed timetable or explanation).
-- Reference their actual marks when relevant!`;
+- Reference their actual marks and eligible HITS degrees when relevant!`;
 
       const chatHistory = rawMessages
         .slice(-10)
@@ -1005,6 +1138,144 @@ Style Guidelines:
       console.error('Quiz error:', err);
       const message = err instanceof Error ? err.message : 'Quiz generation failed.';
       res.status(502).json({ error: `Unable to generate challenge questions: ${message}` });
+    }
+  });
+
+  // CBSE 12th & State Board 12th Gamified Study Pack (Flashcards + Matching + Quiz)
+  app.post('/api/study-pack', optionalAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const ai = getGenAIClient();
+      if (!ai) {
+        res.status(503).json({
+          error:
+            'Gemini API key is not configured yet. Add GEMINI_API_KEY in Settings > Secrets to generate fresh AI syllabus sets.',
+        });
+        return;
+      }
+
+      const board = req.body?.board === 'stateboard' ? 'stateboard' : 'cbse';
+      const boardLabel =
+        board === 'cbse' ? 'CBSE Class 12 (NCERT)' : 'State Board Class 12 (SCERT)';
+      const allowedSubjects = [
+        'Physics',
+        'Chemistry',
+        'Mathematics',
+        'Biology',
+        'Computer Science',
+      ];
+      const subject = allowedSubjects.includes(req.body?.subject)
+        ? String(req.body.subject)
+        : 'Physics';
+      const chapter =
+        typeof req.body?.chapter === 'string' && req.body.chapter.trim()
+          ? req.body.chapter.trim().slice(0, 100)
+          : 'Core Board Exam Chapter';
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Create an engaging board-exam study gamification pack for ${boardLabel}, Subject: ${subject}, Chapter: "${chapter}".
+Return strictly accurate academic content matching the ${boardLabel} syllabus:
+1. Exactly 4 Flashcards (front: concept/law/formula title, back: concise 1-2 sentence explanation, hint: quick formula or memory hook).
+2. Exactly 4 Matching Pairs (left: key term/formula/law, right: concise matching unit/definition/output; keep both sides short under 45 chars).
+3. Exactly 4 Multiple Choice Quiz Questions (question, 4 options, correctIndex 0-3, concise step-by-step explanation).`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              flashcards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    hint: { type: Type.STRING },
+                  },
+                  required: ['front', 'back', 'hint'],
+                },
+              },
+              matches: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    left: { type: Type.STRING },
+                    right: { type: Type.STRING },
+                  },
+                  required: ['left', 'right'],
+                },
+              },
+              quiz: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['question', 'options', 'correctIndex', 'explanation'],
+                },
+              },
+            },
+            required: ['flashcards', 'matches', 'quiz'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        flashcards?: Array<{ front: string; back: string; hint: string }>;
+        matches?: Array<{ left: string; right: string }>;
+        quiz?: Array<{
+          question: string;
+          options: string[];
+          correctIndex: number;
+          explanation: string;
+        }>;
+      };
+
+      const stamp = Date.now();
+      const flashcards = (parsed.flashcards || []).slice(0, 4).map((f, i) => ({
+        id: `fc-${stamp}-${i}`,
+        front: f.front,
+        back: f.back,
+        hint: f.hint,
+      }));
+      const matches = (parsed.matches || []).slice(0, 4).map((m, i) => ({
+        id: `m-${stamp}-${i}`,
+        left: m.left,
+        right: m.right,
+      }));
+      const quiz = (parsed.quiz || []).slice(0, 4).map((q, i) => ({
+        id: `q-${stamp}-${i}`,
+        subject,
+        question: q.question,
+        options: Array.isArray(q.options) ? q.options.slice(0, 4) : [],
+        correctIndex:
+          typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < 4
+            ? q.correctIndex
+            : 0,
+        explanation: q.explanation,
+      }));
+
+      res.json({
+        board,
+        subject,
+        chapter,
+        flashcards,
+        matches,
+        quiz,
+        source: 'ai',
+      });
+    } catch (err) {
+      console.error('Study pack error:', err);
+      const message = err instanceof Error ? err.message : 'Study pack generation failed.';
+      res.status(502).json({ error: `Unable to generate AI syllabus pack: ${message}` });
     }
   });
 

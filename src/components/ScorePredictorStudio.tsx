@@ -4,13 +4,16 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Minus,
   Plus,
   RotateCcw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { getAvatarById } from '../data/avatars';
 import { getStepIndexForPercent, STREAM_PRESETS, VICTORY_STEPS } from '../data/streams';
 import {
+  AvatarId,
   EntryMode,
   PredictionReport,
   SavedMarkRecord,
@@ -18,10 +21,12 @@ import {
   StudentProfile,
   SubjectMark,
 } from '../types';
+import { HitsCourseRecommender } from './HitsCourseRecommender';
 import { VictoryStaircaseSvg } from './VictoryStaircaseSvg';
 
 interface ScorePredictorStudioProps {
   student: StudentProfile | null;
+  avatarId: AvatarId;
   token: string | null;
   stream: StreamId;
   onStreamChange: (stream: StreamId) => void;
@@ -38,10 +43,14 @@ interface ScorePredictorStudioProps {
   onDownloadExcel: () => void;
   onPromptLogin: () => void;
   onGoToClimbLab: () => void;
+  selectedCourseId?: string | null;
+  onSelectCourse?: (courseId: string, courseTitle: string) => void;
+  onAskBuddy?: (question: string) => void;
 }
 
 export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
   student,
+  avatarId,
   token,
   stream,
   onStreamChange,
@@ -58,6 +67,9 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
   onDownloadExcel,
   onPromptLogin,
   onGoToClimbLab,
+  selectedCourseId,
+  onSelectCourse,
+  onAskBuddy,
 }) => {
   const [studyHoursBoost, setStudyHoursBoost] = useState<number>(1.5);
   const [practiceFrequency, setPracticeFrequency] = useState<'biweekly' | 'weekly' | 'daily'>(
@@ -67,7 +79,8 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Instant deterministic preview calculation for live slider feedback
+  const avatar = getAvatarById(avatarId);
+
   const livePreview = useMemo(() => {
     const practiceMultiplier =
       practiceFrequency === 'daily' ? 1.35 : practiceFrequency === 'weekly' ? 1.1 : 0.9;
@@ -149,6 +162,23 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
         return { ...sub, obtained: clamped };
       })
     );
+  };
+
+  const applyInteractivePreset = (targetPercent: number) => {
+    if (entryMode === 'subject') {
+      onSubjectsChange(
+        subjects.map((sub, idx) => {
+          const variance = ((idx % 3) - 1) * 4;
+          const next = Math.max(
+            20,
+            Math.min(sub.max, Math.round((sub.max * targetPercent) / 100 + variance))
+          );
+          return { ...sub, obtained: next };
+        })
+      );
+    } else {
+      onWholeChange(Math.round((wholeMax * targetPercent) / 100), wholeMax);
+    }
   };
 
   const handleAddSubject = () => {
@@ -244,25 +274,33 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
     }
   };
 
-  const activeCurrentPct = prediction ? prediction.previousPercent : livePreview.prevPct;
-  const activePredictedPct = prediction ? prediction.predictedPercent : livePreview.predPct;
+  const activeCurrentPct = livePreview.prevPct;
+  const activePredictedPct = livePreview.predPct;
   const activeCurrentStep = getStepIndexForPercent(activeCurrentPct);
   const activePredictedStep = getStepIndexForPercent(activePredictedPct);
 
   return (
     <div className="space-y-8">
-      {/* Studio Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <div className="text-xs font-mono text-blue-700 font-medium">
-            Interactive Mark Forecast Studio
+      {/* Interactive Mission Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+        <div className="flex items-center gap-4">
+          <img
+            src={avatar.imagePath}
+            alt={avatar.role}
+            referrerPolicy="no-referrer"
+            className="w-14 h-14 rounded-2xl object-cover border-2 border-blue-700 shrink-0"
+          />
+          <div>
+            <div className="text-xs font-mono text-blue-700 font-medium">
+              Interactive Score Mode · {avatar.name} ({avatar.role})
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5">
+              Adjust Marks Live &amp; Watch {avatar.name} Climb
+            </h2>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
-            Enter Previous Marks &amp; Predict Your Final Score
-          </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {student ? (
             <button
               type="button"
@@ -279,7 +317,7 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
               className="px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-xs font-semibold text-amber-900 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Sign In to Save Marks in Excel
+              Sign In to Save in Excel
             </button>
           )}
         </div>
@@ -289,11 +327,41 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Control Deck (5 cols) */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
+          {/* Quick Interactive Scenario Tryouts */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-slate-700">
+              Quick Interactive Scenarios
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => applyInteractivePreset(64)}
+                className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-800 cursor-pointer whitespace-nowrap truncate"
+              >
+                Comeback (64%)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyInteractivePreset(80)}
+                className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-800 cursor-pointer whitespace-nowrap truncate"
+              >
+                Distinction (80%)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyInteractivePreset(92)}
+                className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-800 cursor-pointer whitespace-nowrap truncate"
+              >
+                Centum Push (92%)
+              </button>
+            </div>
+          </div>
+
           {/* Stream Selector */}
           <div>
             <label
               htmlFor="predictor-stream"
-              className="block text-xs font-semibold text-slate-700 mb-2"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
               Class &amp; Stream Preset
             </label>
@@ -314,7 +382,7 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
           {/* Entry Mode Toggle: Subject-Wise vs Whole */}
           <div>
             <div className="text-xs font-semibold text-slate-700 mb-2">
-              How Would You Like to Enter Your Previous Marks?
+              Mark Entry Mode
             </div>
             <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
               <button
@@ -344,10 +412,10 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
 
           {/* Mark Inputs */}
           {entryMode === 'subject' ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700">
-                  Subject Scores (0 – 100)
+                  Interactive Subject Dials
                 </span>
                 <button
                   type="button"
@@ -355,63 +423,98 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
                   className="text-xs text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  Reset Sample
+                  Reset
                 </button>
               </div>
 
-              <div className="space-y-3.5">
-                {subjects.map((sub) => (
-                  <div
-                    key={sub.id}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-slate-900 truncate">
-                        {sub.name}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <input
-                          type="number"
-                          min={0}
-                          max={sub.max}
-                          aria-label={`${sub.name} marks`}
-                          value={sub.obtained}
-                          onChange={(e) =>
-                            handleSubjectMarkChange(sub.id, Number(e.target.value))
-                          }
-                          className="w-16 px-2 py-1 text-right text-sm font-mono font-semibold bg-white border border-slate-300 rounded-md tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        />
-                        <span className="text-xs font-mono text-slate-500 tabular-nums">
-                          / {sub.max}
-                        </span>
-                        {subjects.length > 1 && (
+              <div className="space-y-3">
+                {subjects.map((sub) => {
+                  const pct = Math.round((sub.obtained / sub.max) * 100);
+                  const statusText =
+                    pct < 70 ? 'Focus Area' : pct < 88 ? 'Steady' : 'Strong';
+                  const statusColor =
+                    pct < 70
+                      ? 'text-amber-700'
+                      : pct < 88
+                      ? 'text-blue-700'
+                      : 'text-emerald-700';
+
+                  return (
+                    <div
+                      key={sub.id}
+                      className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 truncate">
+                            {sub.name}
+                          </div>
+                          <div className={`text-[11px] font-medium ${statusColor}`}>
+                            {statusText} · {pct}%
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => handleRemoveSubject(sub.id)}
-                            aria-label={`Remove ${sub.name}`}
-                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            aria-label={`Decrease ${sub.name} by 5`}
+                            onClick={() =>
+                              handleSubjectMarkChange(sub.id, sub.obtained - 5)
+                            }
+                            className="w-7 h-7 rounded-md bg-white border border-slate-200 hover:border-slate-400 flex items-center justify-center text-slate-700 cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Minus className="w-3 h-3" />
                           </button>
-                        )}
+                          <input
+                            type="number"
+                            min={0}
+                            max={sub.max}
+                            aria-label={`${sub.name} marks`}
+                            value={sub.obtained}
+                            onChange={(e) =>
+                              handleSubjectMarkChange(sub.id, Number(e.target.value))
+                            }
+                            className="w-14 px-1.5 py-1 text-center text-sm font-mono font-bold bg-white border border-slate-300 rounded-md tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Increase ${sub.name} by 5`}
+                            onClick={() =>
+                              handleSubjectMarkChange(sub.id, sub.obtained + 5)
+                            }
+                            className="w-7 h-7 rounded-md bg-white border border-slate-200 hover:border-slate-400 flex items-center justify-center text-slate-700 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                          {subjects.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSubject(sub.id)}
+                              aria-label={`Remove ${sub.name}`}
+                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
+
+                      <input
+                        type="range"
+                        min={0}
+                        max={sub.max}
+                        value={sub.obtained}
+                        aria-label={`${sub.name} slider`}
+                        onChange={(e) =>
+                          handleSubjectMarkChange(sub.id, Number(e.target.value))
+                        }
+                        className="w-full accent-blue-700 cursor-pointer"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={sub.max}
-                      value={sub.obtained}
-                      aria-label={`${sub.name} slider`}
-                      onChange={(e) =>
-                        handleSubjectMarkChange(sub.id, Number(e.target.value))
-                      }
-                      className="w-full accent-blue-700 cursor-pointer"
-                    />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              {/* Add Custom Subject */}
               {subjects.length < 10 && (
                 <div className="flex items-center gap-2">
                   <input
@@ -480,7 +583,7 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
               </div>
               <div>
                 <div className="flex justify-between text-xs text-slate-600 mb-1 tabular-nums">
-                  <span>Quick Adjust Whole Score</span>
+                  <span>Slide to Test Total Score</span>
                   <span>
                     {wholeObtained} / {wholeMax} (
                     {((wholeObtained / Math.max(1, wholeMax)) * 100).toFixed(1)}%)
@@ -567,8 +670,8 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
           >
             <Sparkles className="w-4 h-4" />
             {loading
-              ? 'Calculating Prediction & Study Plan...'
-              : 'Predict My Final Marks & Save'}
+              ? 'Generating AI Prediction & Blueprint...'
+              : 'Generate Official AI Prediction & Save'}
           </button>
         </div>
 
@@ -591,44 +694,45 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
             </div>
 
             <div className="bg-white border border-blue-300 rounded-xl p-5">
-              <div className="text-xs font-semibold text-blue-800">Predicted Final Score</div>
+              <div className="text-xs font-semibold text-blue-800">Live Predicted Score</div>
               <div className="text-2xl font-bold font-mono text-blue-900 tabular-nums mt-1">
-                {prediction ? prediction.predictedTotal : livePreview.predTotal}
+                {livePreview.predTotal}
                 <span className="text-sm font-normal text-slate-500">
                   {' '}
-                  / {prediction ? prediction.predictedMax : livePreview.prevMax}
+                  / {livePreview.prevMax}
                 </span>
               </div>
               <div className="text-xs font-mono text-emerald-700 font-semibold mt-1 tabular-nums">
-                ▲ +{prediction ? prediction.deltaMarks : livePreview.predTotal - livePreview.prevTotal}{' '}
-                marks ({activePredictedPct.toFixed(1)}%)
+                ▲ +{livePreview.predTotal - livePreview.prevTotal} marks (
+                {activePredictedPct.toFixed(1)}%)
               </div>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <div className="text-xs text-slate-500">Projected Score Window</div>
+              <div className="text-xs text-slate-500">Projected Range</div>
               <div className="text-2xl font-bold font-mono text-slate-900 tabular-nums mt-1">
-                {prediction ? prediction.safeTotal : livePreview.safeTotal} –{' '}
-                {prediction ? prediction.optimisticTotal : livePreview.optimisticTotal}
+                {livePreview.safeTotal} – {livePreview.optimisticTotal}
               </div>
               <div className="text-xs text-amber-700 font-medium mt-1">
-                Target: {VICTORY_STEPS[activePredictedStep].name}
+                Goal: {VICTORY_STEPS[activePredictedStep].name}
               </div>
             </div>
           </div>
 
-          {/* Interactive Ascending Staircase */}
+          {/* Interactive Ascending Staircase with Character Climber */}
           <VictoryStaircaseSvg
             currentPercent={activeCurrentPct}
             predictedPercent={activePredictedPct}
             currentStepIndex={activeCurrentStep}
             predictedStepIndex={activePredictedStep}
             studentName={student?.studentName || 'Student'}
+            avatarId={avatarId}
+            totalMax={livePreview.prevMax}
           />
 
-          {/* AI Coaching Blueprint & Subject Comparison */}
+          {/* AI Coaching Blueprint */}
           {prediction ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
                   <div className="text-xs font-mono text-emerald-700 font-medium">
@@ -645,7 +749,7 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
                   onClick={onGoToClimbLab}
                   className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Open Interactive What-If Lab
+                  Open What-If &amp; Quiz Lab
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -692,7 +796,6 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
                             <span className="text-emerald-700 font-semibold">(+{sub.gain})</span>
                           </div>
                         </div>
-                        {/* Dual Progress Bar */}
                         <div className="h-2.5 w-full bg-slate-200 rounded-full overflow-hidden relative">
                           <div
                             className="h-full bg-amber-400 rounded-full transition-all"
@@ -740,13 +843,13 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
             <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-slate-900">
-                  Live Trajectory Preview Active
+                  Live Interactive Climb Active
                 </div>
                 <p className="text-xs text-slate-600 max-w-xl">
-                  Adjust your subject scores or whole exam marks on the left to see the Victory
-                  Staircase move in real time. Click{' '}
-                  <strong>Predict My Final Marks &amp; Save</strong> to generate your subject-level
-                  AI action plan and record it to Excel.
+                  Tap <strong>- / +</strong> or drag any mark slider on the left to watch{' '}
+                  {avatar.name} climb in real time. Click{' '}
+                  <strong>Generate Official AI Prediction &amp; Save</strong> for your tailored
+                  subject action plan.
                 </p>
               </div>
               <button
@@ -754,10 +857,20 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
                 onClick={onGoToClimbLab}
                 className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Explore What-If Lab
+                Open What-If &amp; Quiz Lab
               </button>
             </div>
           )}
+
+          {/* Eligible Courses at Hindustan Institute of Technology and Science (HITS) */}
+          <HitsCourseRecommender
+            stream={stream}
+            predictedPercent={prediction ? prediction.predictedPercent : activePredictedPct}
+            subjects={subjects}
+            selectedCourseId={selectedCourseId}
+            onSelectCourse={onSelectCourse}
+            onAskBuddy={onAskBuddy}
+          />
 
           {/* Excel Saved History Table */}
           {student && history.length > 0 && (

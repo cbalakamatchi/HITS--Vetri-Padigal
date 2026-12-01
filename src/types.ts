@@ -4,6 +4,13 @@ export type StreamId =
   | 'class12_cs'
   | 'class12_commerce';
 
+export type AvatarId =
+  | 'tech_coder'
+  | 'science_explorer'
+  | 'math_strategist'
+  | 'arts_scholar'
+  | 'captain_achiever';
+
 export type EntryMode = 'subject' | 'whole';
 
 export interface SubjectMark {
@@ -17,6 +24,7 @@ export interface StudentProfile {
   studentId: string;
   studentName: string;
   stream: StreamId;
+  avatarId: AvatarId;
   createdAt: string;
   lastLoginAt: string;
 }
@@ -96,4 +104,36 @@ export interface QuizQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+}
+
+export type BoardType = 'cbse' | 'stateboard';
+
+export type SyllabusSubject =
+  | 'Physics'
+  | 'Chemistry'
+  | 'Mathematics'
+  | 'Biology'
+  | 'Computer Science';
+
+export interface FlashcardItem {
+  id: string;
+  front: string;
+  back: string;
+  hint: string;
+}
+
+export interface MatchPair {
+  id: string;
+  left: string;
+  right: string;
+}
+
+export interface StudyPack {
+  board: BoardType;
+  subject: SyllabusSubject;
+  chapter: string;
+  flashcards: FlashcardItem[];
+  matches: MatchPair[];
+  quiz: QuizQuestion[];
+  source: 'core' | 'ai';
 }

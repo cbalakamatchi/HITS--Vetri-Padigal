@@ -1,11 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquare, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { HomeStage } from './components/HomeStage';
 import { ScorePredictorStudio } from './components/ScorePredictorStudio';
 import { VetriBuddyChat } from './components/VetriBuddyChat';
 import { VetriClimbLab } from './components/VetriClimbLab';
+import { CHARACTER_AVATARS, getAvatarById } from './data/avatars';
 import { STREAM_PRESETS } from './data/streams';
 import {
+  AvatarId,
   ChatMessage,
   EntryMode,
   PredictionReport,
@@ -21,9 +24,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [token, setToken] = useState<string | null>(null);
   const [student, setStudent] = useState<StudentProfile | null>(null);
+  const [selectedGuestAvatar, setSelectedGuestAvatar] = useState<AvatarId>('captain_achiever');
   const [history, setHistory] = useState<SavedMarkRecord[]>([]);
+  const [collegeLogoUrl, setCollegeLogoUrl] = useState<string | null>(null);
 
-  // Shared marks & prediction state across Predictor, Climb Lab, and Chatbot
+  // Shared marks, prediction, and HITS target course state
   const [stream, setStream] = useState<StreamId>('class12_cs');
   const [entryMode, setEntryMode] = useState<EntryMode>('subject');
   const [subjects, setSubjects] = useState<SubjectMark[]>(
@@ -32,6 +37,8 @@ export default function App() {
   const [wholeObtained, setWholeObtained] = useState<number>(481);
   const [wholeMax, setWholeMax] = useState<number>(600);
   const [prediction, setPrediction] = useState<PredictionReport | null>(null);
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+  const [selectedCourseTitle, setSelectedCourseTitle] = useState<string | null>(null);
 
   // Chatbot state + quick drawer
   const [chatOpen, setChatOpen] = useState(false);
@@ -40,12 +47,54 @@ export default function App() {
     {
       id: 'welcome-1',
       role: 'assistant',
-      text: 'Vanakkam & welcome to Vetri Padigal ’26! I am Vetri Buddy, your study mentor. Enter your previous marks in the Predictor or ask me anything about boosting your score and choosing your college stream.',
+      text: 'Vanakkam & welcome to Vetri Padigal ’26 at Hindustan Institute of Technology and Science (HITS)! I am Vetri Buddy, your study mentor. Pick your student character, enter your previous marks, and ask me which HITS courses match your predicted score.',
       timestamp: new Date().toISOString(),
     },
   ]);
 
   const authSectionRef = useRef<HTMLDivElement | null>(null);
+  const activeAvatarId: AvatarId = student ? student.avatarId : selectedGuestAvatar;
+  const activeAvatar = getAvatarById(activeAvatarId);
+
+  // Load persisted college logo on startup
+  useEffect(() => {
+    fetch('/api/college-logo')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.logoDataUrl) {
+          setCollegeLogoUrl(data.logoDataUrl);
+        }
+      })
+      .catch(() => {
+        // Fallback silently to default institutional crest
+      });
+  }, []);
+
+  const handleUploadCollegeLogo = async (dataUrl: string): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/college-logo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logoDataUrl: dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return data.error || 'Could not save college logo.';
+      }
+      setCollegeLogoUrl(data.logoDataUrl);
+      return null;
+    } catch {
+      return 'Network error uploading college logo.';
+    }
+  };
+
+  const handleResetCollegeLogo = async () => {
+    try {
+      await fetch('/api/college-logo', { method: 'DELETE' });
+    } finally {
+      setCollegeLogoUrl(null);
+    }
+  };
 
   const handleStreamChange = (newStream: StreamId) => {
     setStream(newStream);
@@ -64,6 +113,7 @@ export default function App() {
   ) => {
     setToken(newToken);
     setStudent(profile);
+    setSelectedGuestAvatar(profile.avatarId);
     setHistory(savedHistory);
     handleStreamChange(profile.stream);
     setMessages((prev) => [
@@ -71,10 +121,32 @@ export default function App() {
       {
         id: `greet-${Date.now()}`,
         role: 'assistant',
-        text: `Welcome aboard, ${profile.studentName}! Your Excel pass is active (${savedHistory.length} saved runs). Head to the Predictor whenever you are ready to forecast your final marks.`,
+        text: `Welcome aboard, ${profile.studentName}! Your Excel pass and ${
+          getAvatarById(profile.avatarId).name
+        } character profile are active (${savedHistory.length} saved runs).`,
         timestamp: new Date().toISOString(),
       },
     ]);
+  };
+
+  const handleUpdateAvatar = async (avatarId: AvatarId) => {
+    setSelectedGuestAvatar(avatarId);
+    if (!token || !student) return;
+    try {
+      const res = await fetch('/api/auth/avatar', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ avatarId }),
+      });
+      if (res.ok) {
+        setStudent((prev) => (prev ? { ...prev, avatarId } : prev));
+      }
+    } catch {
+      // Keep local selection resilient if network drops
+    }
   };
 
   const handleSignOut = () => {
@@ -129,6 +201,16 @@ export default function App() {
     setTimeout(() => {
       authSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, 60);
+  };
+
+  const handleSelectCourse = (courseId: string, courseTitle: string) => {
+    if (selectedCourseId === courseId) {
+      setSelectedCourseId(null);
+      setSelectedCourseTitle(null);
+    } else {
+      setSelectedCourseId(courseId);
+      setSelectedCourseTitle(courseTitle);
+    }
   };
 
   const handleAskBuddy = (question: string) => {
@@ -206,85 +288,181 @@ export default function App() {
         </div>
       </header>
 
+      {/* Interactive Mission Bar (shown inside Interactive Studio views) */}
+      {activeTab !== 'home' && (
+        <div className="bg-white border-b border-slate-200">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              {collegeLogoUrl && (
+                <img
+                  src={collegeLogoUrl}
+                  alt="College Logo"
+                  className="w-8 h-8 rounded-lg object-contain border border-slate-200 bg-slate-50 p-0.5 shrink-0"
+                />
+              )}
+              <img
+                src={activeAvatar.imagePath}
+                alt={activeAvatar.role}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+              />
+              <div className="text-xs text-slate-700 truncate">
+                <strong className="text-slate-900">
+                  {student ? student.studentName : 'Guest Explorer'}
+                </strong>{' '}
+                <span aria-hidden="true">·</span>{' '}
+                <span>
+                  {activeAvatar.name} ({activeAvatar.role})
+                </span>
+                {selectedCourseTitle && (
+                  <>
+                    {' '}
+                    <span aria-hidden="true">·</span>{' '}
+                    <span className="text-blue-800 font-medium">
+                      Target: {selectedCourseTitle}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Interactive Quick Character Switcher */}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono text-slate-500 hidden sm:inline">
+                Switch Character:
+              </span>
+              <div className="flex items-center gap-1.5">
+                {CHARACTER_AVATARS.map((char) => {
+                  const isSelected = char.id === activeAvatarId;
+                  return (
+                    <button
+                      key={char.id}
+                      type="button"
+                      onClick={() => handleUpdateAvatar(char.id)}
+                      title={`Switch to ${char.name} (${char.role})`}
+                      className={`w-7 h-7 rounded-lg overflow-hidden border transition-transform cursor-pointer ${
+                        isSelected
+                          ? 'border-blue-700 ring-2 ring-blue-200 scale-105'
+                          : 'border-slate-200 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={char.imagePath}
+                        alt={char.role}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Main Workspace Canvas */}
       <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        {activeTab === 'home' && (
-          <HomeStage
-            student={student}
-            history={history}
-            onAuthSuccess={handleAuthSuccess}
-            onNavigate={(tab) => setActiveTab(tab)}
-            onDownloadExcel={handleDownloadExcel}
-            authSectionRef={authSectionRef}
-          />
-        )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {activeTab === 'home' && (
+              <HomeStage
+                student={student}
+                collegeLogoUrl={collegeLogoUrl}
+                onUploadCollegeLogo={handleUploadCollegeLogo}
+                onResetCollegeLogo={handleResetCollegeLogo}
+                selectedGuestAvatar={selectedGuestAvatar}
+                onSelectGuestAvatar={setSelectedGuestAvatar}
+                onUpdateAvatar={handleUpdateAvatar}
+                history={history}
+                onAuthSuccess={handleAuthSuccess}
+                onNavigate={(tab) => setActiveTab(tab)}
+                onDownloadExcel={handleDownloadExcel}
+                authSectionRef={authSectionRef}
+              />
+            )}
 
-        {activeTab === 'predictor' && (
-          <ScorePredictorStudio
-            student={student}
-            token={token}
-            stream={stream}
-            onStreamChange={handleStreamChange}
-            entryMode={entryMode}
-            onEntryModeChange={setEntryMode}
-            subjects={subjects}
-            onSubjectsChange={setSubjects}
-            wholeObtained={wholeObtained}
-            wholeMax={wholeMax}
-            onWholeChange={(obtained, max) => {
-              setWholeObtained(obtained);
-              setWholeMax(max);
-            }}
-            prediction={prediction}
-            onPredictionCreated={handlePredictionCreated}
-            history={history}
-            onDownloadExcel={handleDownloadExcel}
-            onPromptLogin={handlePromptLogin}
-            onGoToClimbLab={() => setActiveTab('climb')}
-          />
-        )}
+            {activeTab === 'predictor' && (
+              <ScorePredictorStudio
+                student={student}
+                avatarId={activeAvatarId}
+                token={token}
+                stream={stream}
+                onStreamChange={handleStreamChange}
+                entryMode={entryMode}
+                onEntryModeChange={setEntryMode}
+                subjects={subjects}
+                onSubjectsChange={setSubjects}
+                wholeObtained={wholeObtained}
+                wholeMax={wholeMax}
+                onWholeChange={(obtained, max) => {
+                  setWholeObtained(obtained);
+                  setWholeMax(max);
+                }}
+                prediction={prediction}
+                onPredictionCreated={handlePredictionCreated}
+                history={history}
+                onDownloadExcel={handleDownloadExcel}
+                onPromptLogin={handlePromptLogin}
+                onGoToClimbLab={() => setActiveTab('climb')}
+                selectedCourseId={selectedCourseId}
+                onSelectCourse={handleSelectCourse}
+                onAskBuddy={handleAskBuddy}
+              />
+            )}
 
-        {activeTab === 'climb' && (
-          <VetriClimbLab
-            studentName={student?.studentName || 'Student'}
-            stream={stream}
-            entryMode={entryMode}
-            subjects={subjects}
-            wholeObtained={wholeObtained}
-            wholeMax={wholeMax}
-            prediction={prediction}
-            onAskBuddy={handleAskBuddy}
-          />
-        )}
+            {activeTab === 'climb' && (
+              <VetriClimbLab
+                studentName={student?.studentName || 'Student'}
+                avatarId={activeAvatarId}
+                stream={stream}
+                entryMode={entryMode}
+                subjects={subjects}
+                wholeObtained={wholeObtained}
+                wholeMax={wholeMax}
+                prediction={prediction}
+                selectedCourseId={selectedCourseId}
+                onSelectCourse={handleSelectCourse}
+                onAskBuddy={handleAskBuddy}
+              />
+            )}
 
-        {activeTab === 'coach' && (
-          <div className="max-w-4xl mx-auto space-y-4">
-            <div className="pb-2 border-b border-slate-200">
-              <div className="text-xs font-mono text-blue-700 font-medium">
-                Personal Academic Mentor
+            {activeTab === 'coach' && (
+              <div className="max-w-4xl mx-auto space-y-4">
+                <div className="pb-2 border-b border-slate-200">
+                  <div className="text-xs font-mono text-blue-700 font-medium">
+                    HITS Admissions &amp; Academic Mentor
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
+                    Chat with Vetri Buddy
+                  </h2>
+                </div>
+                <VetriBuddyChat
+                  studentName={student?.studentName || 'Student'}
+                  stream={stream}
+                  entryMode={entryMode}
+                  subjects={subjects}
+                  wholeObtained={wholeObtained}
+                  wholeMax={wholeMax}
+                  prediction={prediction}
+                  messages={messages}
+                  onMessagesChange={setMessages}
+                  queuedPrompt={queuedPrompt}
+                  onClearQueuedPrompt={() => setQueuedPrompt(null)}
+                />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
-                Chat with Vetri Buddy
-              </h2>
-            </div>
-            <VetriBuddyChat
-              studentName={student?.studentName || 'Student'}
-              stream={stream}
-              entryMode={entryMode}
-              subjects={subjects}
-              wholeObtained={wholeObtained}
-              wholeMax={wholeMax}
-              prediction={prediction}
-              messages={messages}
-              onMessagesChange={setMessages}
-              queuedPrompt={queuedPrompt}
-              onClearQueuedPrompt={() => setQueuedPrompt(null)}
-            />
-          </div>
-        )}
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
-      {/* Dockable Quick-Ask Chatbot Drawer (when not on full Study Coach tab) */}
+      {/* Dockable Quick-Ask Chatbot Drawer */}
       {activeTab !== 'coach' && (
         <div className="fixed bottom-5 right-5 z-40">
           {!chatOpen ? (
@@ -328,7 +506,9 @@ export default function App() {
       {/* Quiet Institutional Footer */}
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-          <div>Vetri Padigal ’26 · School Student Academic Forecasting Program</div>
+          <div>
+            Vetri Padigal ’26 · Hindustan Institute of Technology and Science (HITS)
+          </div>
           <div className="flex items-center gap-4">
             <button
               type="button"
