@@ -6,8 +6,8 @@ import {
   isStaticPagesWithoutBackend,
   LIVE_AI_APP_URL,
   readApiResponse,
-  STATIC_PAGES_BACKEND_NOTICE,
 } from '../utils/apiResponse';
+import { buildStaticMentorReply } from '../utils/localExcelStore';
 
 interface VetriBuddyChatProps {
   studentName?: string;
@@ -60,10 +60,6 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
     if (!trimmed || sending) return;
 
     setErrorMsg(null);
-    if (isStaticPagesWithoutBackend()) {
-      setErrorMsg(STATIC_PAGES_BACKEND_NOTICE);
-      return;
-    }
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -75,6 +71,28 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
     const updatedHistory = [...messages, userMsg];
     onMessagesChange(updatedHistory);
     setInput('');
+
+    if (isStaticPagesWithoutBackend()) {
+      const replyText = buildStaticMentorReply({
+        question: trimmed,
+        studentName,
+        stream,
+        entryMode,
+        subjects,
+        wholeObtained,
+        wholeMax,
+        prediction,
+      });
+      const botMsg: ChatMessage = {
+        id: `b-${Date.now() + 1}`,
+        role: 'assistant',
+        text: replyText,
+        timestamp: new Date().toISOString(),
+      };
+      onMessagesChange([...updatedHistory, botMsg]);
+      return;
+    }
+
     setSending(true);
 
     try {
@@ -170,25 +188,37 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
           </div>
         </div>
 
-        {messages.length > 1 && (
-          <button
-            type="button"
-            onClick={() =>
-              onMessagesChange([
-                {
-                  id: 'welcome-reset',
-                  role: 'assistant',
-                  text: `Hi ${studentName}! Ready for a fresh start. Ask me about your marks, study timetable, or tricky subjects!`,
-                  timestamp: new Date().toISOString(),
-                },
-              ])
-            }
-            className="px-2.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Clear
-          </button>
-        )}
+        <div className={`flex items-center gap-2 shrink-0 ${compact ? 'pr-8' : ''}`}>
+          {isStaticPagesWithoutBackend() && (
+            <a
+              href={LIVE_AI_APP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 underline whitespace-nowrap"
+            >
+              Gemini AI App &rarr;
+            </a>
+          )}
+          {messages.length > 1 && (
+            <button
+              type="button"
+              onClick={() =>
+                onMessagesChange([
+                  {
+                    id: 'welcome-reset',
+                    role: 'assistant',
+                    text: `Hi ${studentName}! Ready for a fresh start. Ask me about your marks, study timetable, or tricky subjects!`,
+                    timestamp: new Date().toISOString(),
+                  },
+                ])
+              }
+              className="px-2.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Messages Feed */}

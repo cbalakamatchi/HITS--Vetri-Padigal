@@ -327,7 +327,11 @@ export const SyllabusGameArena: React.FC<SyllabusGameArenaProps> = ({
         {aiError && (
           <div
             role="alert"
-            className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-1.5"
+            className={`p-3 rounded-lg border text-xs space-y-1.5 ${
+              isStaticPagesWithoutBackend()
+                ? 'bg-amber-50 border-amber-200 text-slate-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
           >
             <div>{aiError}</div>
             {isStaticPagesWithoutBackend() && (

@@ -1,3 +1,4 @@
+import { evaluateHitsCourses } from '../data/hitsCourses';
 import { STREAM_PRESETS } from '../data/streams';
 import {
   AvatarId,
@@ -398,6 +399,108 @@ export function localBuildAndSavePrediction(params: {
   }
 
   return { report, history };
+}
+
+export function buildStaticMentorReply(params: {
+  question: string;
+  studentName: string;
+  stream: StreamId;
+  entryMode: EntryMode;
+  subjects: SubjectMark[];
+  wholeObtained: number;
+  wholeMax: number;
+  prediction: PredictionReport | null;
+}): string {
+  const q = params.question.toLowerCase();
+  const prevTotal =
+    params.entryMode === 'subject'
+      ? params.subjects.reduce((s, x) => s + x.obtained, 0)
+      : params.wholeObtained;
+  const prevMax =
+    params.entryMode === 'subject'
+      ? params.subjects.reduce((s, x) => s + x.max, 0) || 100
+      : Math.max(1, params.wholeMax);
+  const currentPct = Number(((prevTotal / prevMax) * 100).toFixed(1));
+  const targetPct = params.prediction?.predictedPercent ?? Math.min(99, Number((currentPct + 5.5).toFixed(1)));
+
+  const sortedSubjects = [...params.subjects].sort(
+    (a, b) => a.obtained / a.max - b.obtained / b.max
+  );
+  const weakest = sortedSubjects[0];
+  const secondWeakest = sortedSubjects[1] || sortedSubjects[0];
+  const courses = evaluateHitsCourses(params.stream, targetPct, params.subjects);
+  const strongCourses = courses.filter((c) => c.status === 'Strong Match').slice(0, 4);
+  const eligibleCourses = courses.filter((c) => c.status === 'Eligible').slice(0, 3);
+
+  if (q.includes('course') || q.includes('degree') || q.includes('hits') || q.includes('college') || q.includes('select')) {
+    const strongList =
+      strongCourses.length > 0
+        ? strongCourses.map((c) => `• ${c.title} (${c.entranceExam})`).join('\n')
+        : '• Raise predicted score to 72%+ to unlock Strong Match B.Tech tracks.';
+    const eligibleList =
+      eligibleCourses.length > 0
+        ? eligibleCourses.map((c) => `• ${c.title} (${c.eligibilityNote})`).join('\n')
+        : '';
+    return (
+      `Based on your ${targetPct}% projected score (${STREAM_PRESETS[params.stream].shortLabel}), ${params.studentName}, here are your matching HITS programmes:\n\n` +
+      `Strong Matches:\n${strongList}` +
+      (eligibleList ? `\n\nAlso Eligible:\n${eligibleList}` : '') +
+      `\n\nTip: Click any course card in the Predictor tab to pin it as your target goal.`
+    );
+  }
+
+  if (q.includes('timetable') || q.includes('schedule') || q.includes('plan') || q.includes('7-day') || q.includes('week')) {
+    const focus1 = weakest ? weakest.name : 'Core Subject 1';
+    const focus2 = secondWeakest ? secondWeakest.name : 'Core Subject 2';
+    return (
+      `Here is a focused 7-Day Revision Plan for ${params.studentName} (Current: ${currentPct}% -> Target: ${targetPct}%):\n\n` +
+      `• Mon–Tue: 60 min concept recap + 25 solved numericals/problems in ${focus1}\n` +
+      `• Wed–Thu: Chapter summary notes + previous-year 3-mark & 5-mark questions in ${focus2}\n` +
+      `• Fri: Timed 90-minute mixed mock test across all ${STREAM_PRESETS[params.stream].shortLabel} subjects\n` +
+      `• Sat: Review every lost mark in a mistake notebook & practice Flashcards in Vetri Climb\n` +
+      `• Sun: Light formula revision + 1 full sample paper under exam timing`
+    );
+  }
+
+  if (q.includes('lowest') || q.includes('boost') || q.includes('weak') || q.includes('15 mark') || q.includes('improve')) {
+    if (params.entryMode === 'subject' && weakest) {
+      const subPct = Math.round((weakest.obtained / weakest.max) * 100);
+      const targetSub = Math.min(weakest.max, weakest.obtained + 15);
+      return (
+        `Your lowest subject right now is ${weakest.name} at ${weakest.obtained}/${weakest.max} (${subPct}%).\n\n` +
+        `To reach ${targetSub}/${weakest.max} (+15 marks):\n` +
+        `1. List the top 3 high-weightage chapters you lost marks on in ${weakest.name}.\n` +
+        `2. Solve 10 previous-year board questions per chapter with step-by-step formulas.\n` +
+        `3. Practice the ${weakest.name} Flashcards & Board Quiz inside the Vetri Climb tab daily for 15 minutes.`
+      );
+    }
+    return (
+      `At ${prevTotal}/${prevMax} (${currentPct}%), gaining +15 to +25 marks comes fastest from:\n` +
+      `1. Reviewing lost step-marks in long-answer questions.\n` +
+      `2. Solving 2 timed previous-year papers this week.\n` +
+      `3. Using the Vetri Climb Flashcards & Matching Sprint for quick daily recall.`
+    );
+  }
+
+  if (q.includes('tip') || q.includes('mistake') || q.includes('exam') || q.includes('write')) {
+    return (
+      `Exam Writing Checklist for ${params.studentName}:\n\n` +
+      `1. Read the question paper in the first 10 minutes and mark easy full-mark questions first.\n` +
+      `2. Always write formulas, units, and given values clearly — step marks save 8–12 marks per paper.\n` +
+      `3. Underline keywords and box final answers.\n` +
+      `4. Reserve the last 10 minutes strictly for checking sign errors, units, and unanswered sub-parts.`
+    );
+  }
+
+  const topCourse = strongCourses[0] || eligibleCourses[0] || courses[0];
+  return (
+    `Vanakkam ${params.studentName}! You are currently at ${prevTotal}/${prevMax} (${currentPct}%)` +
+    (params.prediction ? ` with a predicted score of ${params.prediction.predictedPercent}%` : '') +
+    `.\n\n` +
+    (weakest ? `• Priority subject to lift: ${weakest.name} (${weakest.obtained}/${weakest.max})\n` : '') +
+    (topCourse ? `• Top HITS fit right now: ${topCourse.title} (${topCourse.status})\n\n` : '\n') +
+    `Try asking me for a "7-day revision timetable", "how to boost my lowest subject", or "which HITS courses match my score"!`
+  );
 }
 
 // --- Pure client-side ISO-29500 .xlsx generator (no external polyfills) ---
