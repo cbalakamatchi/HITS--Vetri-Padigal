@@ -1,3 +1,22 @@
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (!API_BASE) return path;
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+export function isStaticPagesWithoutBackend(): boolean {
+  if (API_BASE) return false;
+  if (import.meta.env.VITE_GITHUB_PAGES === 'true') return true;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+    return true;
+  }
+  return false;
+}
+
+export const STATIC_PAGES_BACKEND_NOTICE =
+  'This action requires the Node/Express backend (GitHub Pages only hosts static files). Open your live AI Studio App URL for Excel login, AI predictions, and Vetri Buddy chat.';
+
 export async function readApiResponse<T = Record<string, unknown>>(
   res: Response
 ): Promise<{ ok: boolean; data: T | null; errorMessage: string | null }> {
@@ -21,16 +40,11 @@ export async function readApiResponse<T = Record<string, unknown>>(
     return { ok: false, data: parsed, errorMessage: parsed.error };
   }
 
-  const isStaticPages =
-    import.meta.env.VITE_GITHUB_PAGES === 'true' ||
-    (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io'));
-
-  if (res.status === 404 && isStaticPages) {
+  if ((res.status === 404 || res.status === 405) && isStaticPagesWithoutBackend()) {
     return {
       ok: false,
       data: null,
-      errorMessage:
-        'Live AI & Excel features require the Node backend (GitHub Pages only hosts static files). Open your AI Studio App URL to run AI predictions, Vetri Buddy chat, and Excel login.',
+      errorMessage: STATIC_PAGES_BACKEND_NOTICE,
     };
   }
 

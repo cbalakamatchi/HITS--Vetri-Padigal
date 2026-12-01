@@ -23,7 +23,11 @@ import {
 } from '../types';
 import { HitsCourseRecommender } from './HitsCourseRecommender';
 import { VictoryStaircaseSvg } from './VictoryStaircaseSvg';
-import { readApiResponse } from '../utils/apiResponse';
+import {
+  apiUrl,
+  isStaticPagesWithoutBackend,
+  readApiResponse,
+} from '../utils/apiResponse';
 
 interface ScorePredictorStudioProps {
   student: StudentProfile | null;
@@ -213,6 +217,14 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
 
   const handleRunPrediction = async () => {
     setErrorMsg(null);
+
+    if (isStaticPagesWithoutBackend()) {
+      setErrorMsg(
+        'AI coaching blueprints & Excel saving require the Node server on your AI Studio App URL. Meanwhile, the live score dials, Victory Staircase, and HITS Course Recommendations update automatically right here.'
+      );
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -243,7 +255,7 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
               practiceFrequency,
             };
 
-      const res = await fetch('/api/predict', {
+      const res = await fetch(apiUrl('/api/predict'), {
         method: 'POST',
         headers,
         body: JSON.stringify(body),

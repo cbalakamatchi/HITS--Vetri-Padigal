@@ -16,7 +16,12 @@ import { CHARACTER_AVATARS, getAvatarById } from '../data/avatars';
 import { STREAM_PRESETS } from '../data/streams';
 import { AvatarId, SavedMarkRecord, StreamId, StudentProfile } from '../types';
 import { CollegeCrestLogo } from './CollegeCrestLogo';
-import { readApiResponse } from '../utils/apiResponse';
+import {
+  apiUrl,
+  isStaticPagesWithoutBackend,
+  readApiResponse,
+  STATIC_PAGES_BACKEND_NOTICE,
+} from '../utils/apiResponse';
 
 interface HomeStageProps {
   student: StudentProfile | null;
@@ -92,6 +97,12 @@ export const HomeStage: React.FC<HomeStageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (isStaticPagesWithoutBackend()) {
+      setErrorMsg(STATIC_PAGES_BACKEND_NOTICE);
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -110,7 +121,7 @@ export const HomeStage: React.FC<HomeStageProps> = ({
               avatarId: selectedGuestAvatar,
             };
 
-      const res = await fetch(endpoint, {
+      const res = await fetch(apiUrl(endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

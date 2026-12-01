@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GraduationCap, Send, Trash2 } from 'lucide-react';
 import { ChatMessage, EntryMode, PredictionReport, StreamId, SubjectMark } from '../types';
-import { readApiResponse } from '../utils/apiResponse';
+import {
+  apiUrl,
+  isStaticPagesWithoutBackend,
+  readApiResponse,
+  STATIC_PAGES_BACKEND_NOTICE,
+} from '../utils/apiResponse';
 
 interface VetriBuddyChatProps {
   studentName?: string;
@@ -54,6 +59,11 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
     if (!trimmed || sending) return;
 
     setErrorMsg(null);
+    if (isStaticPagesWithoutBackend()) {
+      setErrorMsg(STATIC_PAGES_BACKEND_NOTICE);
+      return;
+    }
+
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -76,7 +86,7 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
           ? subjects.reduce((a, b) => a + b.max, 0)
           : wholeMax;
 
-      const res = await fetch('/api/chat', {
+      const res = await fetch(apiUrl('/api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

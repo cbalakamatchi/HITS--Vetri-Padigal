@@ -18,7 +18,11 @@ import {
   SYLLABUS_SUBJECTS,
 } from '../data/syllabusDecks';
 import { BoardType, StudyPack, SyllabusSubject } from '../types';
-import { readApiResponse } from '../utils/apiResponse';
+import {
+  apiUrl,
+  isStaticPagesWithoutBackend,
+  readApiResponse,
+} from '../utils/apiResponse';
 
 interface SyllabusGameArenaProps {
   studentName?: string;
@@ -125,9 +129,16 @@ export const SyllabusGameArena: React.FC<SyllabusGameArenaProps> = ({
 
   const handleGenerateAiDeck = async () => {
     setAiError(null);
+    if (isStaticPagesWithoutBackend()) {
+      setAiError(
+        'Generating custom AI chapter sets requires the Node server on your AI Studio App URL. You can continue playing all built-in CBSE & State Board Class 12 Flashcards, Matching Sprints, and Quizzes below!'
+      );
+      return;
+    }
+
     setLoadingAi(true);
     try {
-      const res = await fetch('/api/study-pack', {
+      const res = await fetch(apiUrl('/api/study-pack'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ board, subject, chapter }),

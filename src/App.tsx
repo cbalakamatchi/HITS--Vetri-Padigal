@@ -7,7 +7,7 @@ import { VetriBuddyChat } from './components/VetriBuddyChat';
 import { VetriClimbLab } from './components/VetriClimbLab';
 import { CHARACTER_AVATARS, getAvatarById } from './data/avatars';
 import { STREAM_PRESETS } from './data/streams';
-import { readApiResponse } from './utils/apiResponse';
+import { apiUrl, isStaticPagesWithoutBackend, readApiResponse } from './utils/apiResponse';
 import {
   AvatarId,
   ChatMessage,
@@ -57,10 +57,10 @@ export default function App() {
   const activeAvatarId: AvatarId = student ? student.avatarId : selectedGuestAvatar;
   const activeAvatar = getAvatarById(activeAvatarId);
 
-  // Load persisted college logo on startup (skipped in static GitHub Pages build)
+  // Load persisted college logo on startup (skipped on static GitHub Pages without backend)
   useEffect(() => {
-    if (import.meta.env.VITE_GITHUB_PAGES === 'true') return;
-    fetch('/api/college-logo')
+    if (isStaticPagesWithoutBackend()) return;
+    fetch(apiUrl('/api/college-logo'))
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.logoDataUrl) {
@@ -73,8 +73,12 @@ export default function App() {
   }, []);
 
   const handleUploadCollegeLogo = async (dataUrl: string): Promise<string | null> => {
+    if (isStaticPagesWithoutBackend()) {
+      setCollegeLogoUrl(dataUrl);
+      return null;
+    }
     try {
-      const res = await fetch('/api/college-logo', {
+      const res = await fetch(apiUrl('/api/college-logo'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ logoDataUrl: dataUrl }),
@@ -91,8 +95,12 @@ export default function App() {
   };
 
   const handleResetCollegeLogo = async () => {
+    if (isStaticPagesWithoutBackend()) {
+      setCollegeLogoUrl(null);
+      return;
+    }
     try {
-      await fetch('/api/college-logo', { method: 'DELETE' });
+      await fetch(apiUrl('/api/college-logo'), { method: 'DELETE' });
     } finally {
       setCollegeLogoUrl(null);
     }
@@ -133,9 +141,9 @@ export default function App() {
 
   const handleUpdateAvatar = async (avatarId: AvatarId) => {
     setSelectedGuestAvatar(avatarId);
-    if (!token || !student) return;
+    if (!token || !student || isStaticPagesWithoutBackend()) return;
     try {
-      const res = await fetch('/api/auth/avatar', {
+      const res = await fetch(apiUrl('/api/auth/avatar'), {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -160,9 +168,9 @@ export default function App() {
 
   const handlePredictionCreated = async (report: PredictionReport) => {
     setPrediction(report);
-    if (token) {
+    if (token && !isStaticPagesWithoutBackend()) {
       try {
-        const res = await fetch('/api/auth/me', {
+        const res = await fetch(apiUrl('/api/auth/me'), {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {
@@ -176,9 +184,9 @@ export default function App() {
   };
 
   const handleDownloadExcel = async () => {
-    if (!token) return;
+    if (!token || isStaticPagesWithoutBackend()) return;
     try {
-      const res = await fetch('/api/export-excel', {
+      const res = await fetch(apiUrl('/api/export-excel'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
