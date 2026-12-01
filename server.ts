@@ -380,6 +380,31 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '3mb' }));
 
+  const allowedOrigins = new Set(
+    [
+      'https://cbalakamatchi.github.io',
+      ...(process.env.ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ]
+  );
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
+
   app.use((req, res, next) => {
     res.on('finish', () => {
       if (res.statusCode === 404) {
@@ -707,6 +732,8 @@ async function startServer() {
 
       const buffer = await withWorkbookLock(async () => {
         const workbook = await ensureWorkbookExists();
+        const students = readStudentsFromWorkbook(workbook);
+        const studentRecord = students.find((s) => s.studentId === studentId);
         const history = readPredictionsForStudent(workbook, studentId);
 
         const personalBook = new ExcelJS.Workbook();
@@ -716,13 +743,17 @@ async function startServer() {
           { header: 'Student ID', key: 'studentId', width: 22 },
           { header: 'Student Name', key: 'studentName', width: 26 },
           { header: 'Academic Stream', key: 'stream', width: 20 },
+          { header: 'Registered Date', key: 'createdAt', width: 26 },
+          { header: 'Last Login Date', key: 'lastLoginAt', width: 26 },
           { header: 'Exported At', key: 'exportedAt', width: 26 },
         ];
         infoSheet.getRow(1).font = { bold: true };
         infoSheet.addRow({
           studentId,
           studentName,
-          stream: req.student!.stream,
+          stream: studentRecord?.stream || req.student!.stream,
+          createdAt: studentRecord?.createdAt || '',
+          lastLoginAt: studentRecord?.lastLoginAt || '',
           exportedAt: new Date().toISOString(),
         });
 
