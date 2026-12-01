@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { HitsCourseRecommender } from './HitsCourseRecommender';
 import { VictoryStaircaseSvg } from './VictoryStaircaseSvg';
+import { readApiResponse } from '../utils/apiResponse';
 
 interface ScorePredictorStudioProps {
   student: StudentProfile | null;
@@ -247,11 +248,12 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
         headers,
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Could not generate prediction.');
+      const parsed = await readApiResponse<PredictionReport>(res);
+      if (!parsed.ok || !parsed.data) {
+        setErrorMsg(parsed.errorMessage || 'Could not generate prediction.');
         return;
       }
+      const data = parsed.data;
 
       const presetPathways = STREAM_PRESETS[stream].pathways.map((p) => {
         const diff = p.cutoffPercent - data.predictedPercent;

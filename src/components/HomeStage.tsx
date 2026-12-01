@@ -16,6 +16,7 @@ import { CHARACTER_AVATARS, getAvatarById } from '../data/avatars';
 import { STREAM_PRESETS } from '../data/streams';
 import { AvatarId, SavedMarkRecord, StreamId, StudentProfile } from '../types';
 import { CollegeCrestLogo } from './CollegeCrestLogo';
+import { readApiResponse } from '../utils/apiResponse';
 
 interface HomeStageProps {
   student: StudentProfile | null;
@@ -114,12 +115,17 @@ export const HomeStage: React.FC<HomeStageProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const parsed = await readApiResponse<{
+        token: string;
+        student: StudentProfile;
+        history?: SavedMarkRecord[];
+      }>(res);
 
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Authentication failed. Please check your details.');
+      if (!parsed.ok || !parsed.data) {
+        setErrorMsg(parsed.errorMessage || 'Authentication failed. Please check your details.');
         return;
       }
+      const data = parsed.data;
 
       onAuthSuccess(data.token, data.student, data.history || []);
       setPassword('');

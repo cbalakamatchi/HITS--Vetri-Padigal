@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GraduationCap, Send, Trash2 } from 'lucide-react';
 import { ChatMessage, EntryMode, PredictionReport, StreamId, SubjectMark } from '../types';
+import { readApiResponse } from '../utils/apiResponse';
 
 interface VetriBuddyChatProps {
   studentName?: string;
@@ -94,11 +95,12 @@ export const VetriBuddyChat: React.FC<VetriBuddyChatProps> = ({
           },
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Vetri Buddy is unavailable right now.');
+      const parsed = await readApiResponse<{ reply: string }>(res);
+      if (!parsed.ok || !parsed.data) {
+        setErrorMsg(parsed.errorMessage || 'Vetri Buddy is unavailable right now.');
         return;
       }
+      const data = parsed.data;
 
       const botMsg: ChatMessage = {
         id: `b-${Date.now()}`,

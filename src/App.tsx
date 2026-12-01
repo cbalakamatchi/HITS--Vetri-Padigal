@@ -7,6 +7,7 @@ import { VetriBuddyChat } from './components/VetriBuddyChat';
 import { VetriClimbLab } from './components/VetriClimbLab';
 import { CHARACTER_AVATARS, getAvatarById } from './data/avatars';
 import { STREAM_PRESETS } from './data/streams';
+import { readApiResponse } from './utils/apiResponse';
 import {
   AvatarId,
   ChatMessage,
@@ -78,11 +79,11 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ logoDataUrl: dataUrl }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        return data.error || 'Could not save college logo.';
+      const parsed = await readApiResponse<{ logoDataUrl?: string }>(res);
+      if (!parsed.ok || !parsed.data?.logoDataUrl) {
+        return parsed.errorMessage || 'Could not save college logo.';
       }
-      setCollegeLogoUrl(data.logoDataUrl);
+      setCollegeLogoUrl(parsed.data.logoDataUrl);
       return null;
     } catch {
       return 'Network error uploading college logo.';

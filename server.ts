@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 import express, { NextFunction, Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
@@ -333,6 +333,45 @@ function getGenAIClient(): GoogleGenAI | null {
       },
     },
   });
+}
+
+async function withGeminiRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        msg.includes('503') ||
+        msg.includes('429') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand') ||
+        msg.includes('ETIMEDOUT') ||
+        msg.includes('ECONNRESET');
+      if (!isTransient || attempt === maxRetries) {
+        throw err;
+      }
+      const delayMs = 600 * Math.pow(2, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
+}
+
+function formatGeminiError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : '';
+  if (raw.includes('high demand') || raw.includes('UNAVAILABLE') || raw.includes('"code":503')) {
+    return 'Gemini AI is experiencing temporary high demand right now. Please try again in a few seconds.';
+  }
+  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED')) {
+    return 'Gemini API key is invalid or unauthorized. Please verify GEMINI_API_KEY in Settings > Secrets.';
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('"code":429')) {
+    return 'Gemini AI rate limit reached. Please wait a moment and try again.';
+  }
+  return raw ? `${fallback}: ${raw}` : fallback;
 }
 
 async function startServer() {
@@ -841,7 +880,7 @@ async function startServer() {
 
       const ai = getGenAIClient();
       if (!ai) {
-        res.status(503).json({
+        res.status(500).json({
           error:
             'Gemini API key is not configured yet. Please add GEMINI_API_KEY in Settings > Secrets to generate AI coaching predictions.',
         });
@@ -873,44 +912,47 @@ Provide:
 3. Exactly 3 concrete actionPlan steps with target and impact.
 4. A short, memorable 1-sentence vetriMantra (motivational slogan related to climbing steps to victory).`;
 
-      const aiResponse = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              coachSummary: { type: Type.STRING },
-              subjectTips: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    subjectName: { type: Type.STRING },
-                    tip: { type: Type.STRING },
+      const aiResponse = await withGeminiRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                coachSummary: { type: Type.STRING },
+                subjectTips: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      subjectName: { type: Type.STRING },
+                      tip: { type: Type.STRING },
+                    },
+                    required: ['subjectName', 'tip'],
                   },
-                  required: ['subjectName', 'tip'],
                 },
-              },
-              actionPlan: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    target: { type: Type.STRING },
-                    impact: { type: Type.STRING },
+                actionPlan: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      target: { type: Type.STRING },
+                      impact: { type: Type.STRING },
+                    },
+                    required: ['title', 'target', 'impact'],
                   },
-                  required: ['title', 'target', 'impact'],
                 },
+                vetriMantra: { type: Type.STRING },
               },
-              vetriMantra: { type: Type.STRING },
+              required: ['coachSummary', 'subjectTips', 'actionPlan', 'vetriMantra'],
             },
-            required: ['coachSummary', 'subjectTips', 'actionPlan', 'vetriMantra'],
           },
-        },
-      });
+        })
+      );
 
       const parsed = JSON.parse((aiResponse.text ?? '{}').trim()) as {
         coachSummary?: string;
@@ -996,8 +1038,8 @@ Provide:
       });
     } catch (err) {
       console.error('Prediction error:', err);
-      const message = err instanceof Error ? err.message : 'Prediction failed.';
-      res.status(502).json({ error: `Unable to generate AI prediction: ${message}` });
+      const msg = formatGeminiError(err, 'Unable to generate AI prediction');
+      res.status(msg.includes('high demand') || msg.includes('rate limit') ? 429 : 500).json({ error: msg });
     }
   });
 
@@ -1006,7 +1048,7 @@ Provide:
     try {
       const ai = getGenAIClient();
       if (!ai) {
-        res.status(503).json({
+        res.status(500).json({
           error:
             'Gemini API key is not configured yet. Please add GEMINI_API_KEY in Settings > Secrets to chat with Vetri Buddy.',
         });
@@ -1067,17 +1109,18 @@ Style Guidelines:
         history: chatHistory,
         config: {
           systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
 
-      const response = await chat.sendMessage({ message: userMessage });
+      const response = await withGeminiRetry(() => chat.sendMessage({ message: userMessage }));
       res.json({
         reply: response.text || 'Keep going! Ask me anything about your marks or study plan.',
       });
     } catch (err) {
       console.error('Chat error:', err);
-      const message = err instanceof Error ? err.message : 'Chat request failed.';
-      res.status(502).json({ error: `Vetri Buddy could not respond right now: ${message}` });
+      const msg = formatGeminiError(err, 'Vetri Buddy could not respond right now');
+      res.status(msg.includes('high demand') || msg.includes('rate limit') ? 429 : 500).json({ error: msg });
     }
   });
 
@@ -1086,7 +1129,7 @@ Style Guidelines:
     try {
       const ai = getGenAIClient();
       if (!ai) {
-        res.status(503).json({
+        res.status(500).json({
           error:
             'Gemini API key is not configured yet. Please add GEMINI_API_KEY in Settings > Secrets to generate practice challenges.',
         });
@@ -1099,29 +1142,32 @@ Style Guidelines:
           : 'Mathematics';
       const stream = typeof req.body?.stream === 'string' ? req.body.stream : 'Class 12';
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Generate 3 engaging, high-school level (${stream}) multiple-choice practice questions for the subject "${subject}" to help a student boost their board exam score. Make them clear, conceptually interesting, and accurate.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                question: { type: Type.STRING },
-                options: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
+      const response = await withGeminiRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Generate 3 engaging, high-school level (${stream}) multiple-choice practice questions for the subject "${subject}" to help a student boost their board exam score. Make them clear, conceptually interesting, and accurate.`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  question: { type: Type.STRING },
+                  options: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                  correctIndex: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
                 },
-                correctIndex: { type: Type.INTEGER },
-                explanation: { type: Type.STRING },
+                required: ['question', 'options', 'correctIndex', 'explanation'],
               },
-              required: ['question', 'options', 'correctIndex', 'explanation'],
             },
           },
-        },
-      });
+        })
+      );
 
       const raw = JSON.parse((response.text ?? '[]').trim()) as Array<{
         question: string;
@@ -1145,8 +1191,8 @@ Style Guidelines:
       res.json({ questions });
     } catch (err) {
       console.error('Quiz error:', err);
-      const message = err instanceof Error ? err.message : 'Quiz generation failed.';
-      res.status(502).json({ error: `Unable to generate challenge questions: ${message}` });
+      const msg = formatGeminiError(err, 'Unable to generate challenge questions');
+      res.status(msg.includes('high demand') || msg.includes('rate limit') ? 429 : 500).json({ error: msg });
     }
   });
 
@@ -1155,7 +1201,7 @@ Style Guidelines:
     try {
       const ai = getGenAIClient();
       if (!ai) {
-        res.status(503).json({
+        res.status(500).json({
           error:
             'Gemini API key is not configured yet. Add GEMINI_API_KEY in Settings > Secrets to generate fresh AI syllabus sets.',
         });
@@ -1180,62 +1226,65 @@ Style Guidelines:
           ? req.body.chapter.trim().slice(0, 100)
           : 'Core Board Exam Chapter';
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Create an engaging board-exam study gamification pack for ${boardLabel}, Subject: ${subject}, Chapter: "${chapter}".
+      const response = await withGeminiRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Create an engaging board-exam study gamification pack for ${boardLabel}, Subject: ${subject}, Chapter: "${chapter}".
 Return strictly accurate academic content matching the ${boardLabel} syllabus:
 1. Exactly 4 Flashcards (front: concept/law/formula title, back: concise 1-2 sentence explanation, hint: quick formula or memory hook).
 2. Exactly 4 Matching Pairs (left: key term/formula/law, right: concise matching unit/definition/output; keep both sides short under 45 chars).
 3. Exactly 4 Multiple Choice Quiz Questions (question, 4 options, correctIndex 0-3, concise step-by-step explanation).`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              flashcards: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    front: { type: Type.STRING },
-                    back: { type: Type.STRING },
-                    hint: { type: Type.STRING },
-                  },
-                  required: ['front', 'back', 'hint'],
-                },
-              },
-              matches: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    left: { type: Type.STRING },
-                    right: { type: Type.STRING },
-                  },
-                  required: ['left', 'right'],
-                },
-              },
-              quiz: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    question: { type: Type.STRING },
-                    options: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                flashcards: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      front: { type: Type.STRING },
+                      back: { type: Type.STRING },
+                      hint: { type: Type.STRING },
                     },
-                    correctIndex: { type: Type.INTEGER },
-                    explanation: { type: Type.STRING },
+                    required: ['front', 'back', 'hint'],
                   },
-                  required: ['question', 'options', 'correctIndex', 'explanation'],
+                },
+                matches: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      left: { type: Type.STRING },
+                      right: { type: Type.STRING },
+                    },
+                    required: ['left', 'right'],
+                  },
+                },
+                quiz: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      question: { type: Type.STRING },
+                      options: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                      correctIndex: { type: Type.INTEGER },
+                      explanation: { type: Type.STRING },
+                    },
+                    required: ['question', 'options', 'correctIndex', 'explanation'],
+                  },
                 },
               },
+              required: ['flashcards', 'matches', 'quiz'],
             },
-            required: ['flashcards', 'matches', 'quiz'],
           },
-        },
-      });
+        })
+      );
 
       const parsed = JSON.parse((response.text ?? '{}').trim()) as {
         flashcards?: Array<{ front: string; back: string; hint: string }>;
@@ -1283,8 +1332,8 @@ Return strictly accurate academic content matching the ${boardLabel} syllabus:
       });
     } catch (err) {
       console.error('Study pack error:', err);
-      const message = err instanceof Error ? err.message : 'Study pack generation failed.';
-      res.status(502).json({ error: `Unable to generate AI syllabus pack: ${message}` });
+      const msg = formatGeminiError(err, 'Unable to generate AI syllabus pack');
+      res.status(msg.includes('high demand') || msg.includes('rate limit') ? 429 : 500).json({ error: msg });
     }
   });
 

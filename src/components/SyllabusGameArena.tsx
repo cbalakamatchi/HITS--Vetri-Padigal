@@ -18,6 +18,7 @@ import {
   SYLLABUS_SUBJECTS,
 } from '../data/syllabusDecks';
 import { BoardType, StudyPack, SyllabusSubject } from '../types';
+import { readApiResponse } from '../utils/apiResponse';
 
 interface SyllabusGameArenaProps {
   studentName?: string;
@@ -131,12 +132,12 @@ export const SyllabusGameArena: React.FC<SyllabusGameArenaProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ board, subject, chapter }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setAiError(data.error || 'Could not generate AI syllabus set.');
+      const parsed = await readApiResponse<StudyPack>(res);
+      if (!parsed.ok || !parsed.data) {
+        setAiError(parsed.errorMessage || 'Could not generate AI syllabus set.');
         return;
       }
-      setAiPack(data);
+      setAiPack(parsed.data);
       resetGameProgress();
     } catch {
       setAiError('Network error generating fresh syllabus set.');
