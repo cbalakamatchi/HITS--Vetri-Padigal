@@ -51,14 +51,40 @@ export const HitsCourseRecommender: React.FC<HitsCourseRecommenderProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-blue-800 font-medium">
             <GraduationCap className="w-4 h-4" />
-            <span>Hindustan Institute of Technology and Science (HITS)</span>
+            <span>Hindustan Institute of Technology and Science (HITS) · Department of Computer Applications</span>
           </div>
           <h3 className="text-lg sm:text-xl font-bold text-slate-900 mt-1">
             Eligible HITS Courses for Your {predictedPercent.toFixed(1)}% Prediction
           </h3>
           <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-            {strongCount} strong matches · {eligibleCount} standard eligible programmes
+            {strongCount} strong matches · {eligibleCount} eligible programmes (including BCA General, DBMS, Cyber Security, AI &amp; Data Engineering, AI with Cloud Services)
           </p>
+        </div>
+      </div>
+
+      {/* Department of Computer Applications Showcase Banner */}
+      <div className="p-4 rounded-xl bg-gradient-to-r from-blue-900 via-slate-900 to-indigo-950 text-white space-y-2">
+        <div className="text-xs font-mono text-amber-300 font-medium tracking-wide">
+          DEPARTMENT OF COMPUTER APPLICATIONS (BCA SPECIALIZATIONS)
+        </div>
+        <div className="text-sm font-semibold text-slate-100">
+          Explore Industry-Tailored BCA Tracks at HITS:
+        </div>
+        <div className="flex flex-wrap gap-2 pt-1">
+          {[
+            'BCA - General',
+            'BCA - Database Management Systems',
+            'BCA - Cyber Security',
+            'BCA - Artificial Intelligence and Data Engineering',
+            'BCA - Artificial Intelligence with Cloud Services',
+          ].map((bcaTitle) => (
+            <span
+              key={bcaTitle}
+              className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-medium text-slate-200"
+            >
+              {bcaTitle}
+            </span>
+          ))}
         </div>
       </div>
 

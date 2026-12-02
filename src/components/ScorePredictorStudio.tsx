@@ -85,6 +85,8 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
   const [newSubjectName, setNewSubjectName] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showPredictionPopup, setShowPredictionPopup] = useState(false);
+  const [latestPredictionReport, setLatestPredictionReport] = useState<PredictionReport | null>(null);
 
   const avatar = getAvatarById(avatarId);
 
@@ -232,6 +234,8 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
         practiceFrequency,
       });
       onPredictionCreated(report, student ? updatedHistory : undefined);
+      setLatestPredictionReport(report);
+      setShowPredictionPopup(true);
       return;
     }
 
@@ -287,10 +291,14 @@ export const ScorePredictorStudio: React.FC<ScorePredictorStudioProps> = ({
         };
       });
 
-      onPredictionCreated({
+      const finalReport = {
         ...data,
         unlockedPathways: presetPathways,
-      });
+      };
+
+      onPredictionCreated(finalReport);
+      setLatestPredictionReport(finalReport);
+      setShowPredictionPopup(true);
     } catch {
       setErrorMsg('Connection error while generating AI prediction.');
     } finally {
